@@ -1,8 +1,8 @@
 /**
  * Dependency-free Prometheus metrics, served by `GET /metrics` (docs/contract.md). Every label
  * value comes from a fixed set (the contract tool list, three upstream services, three adapters,
- * ok/error, the companion routes and status codes, the seven meeting states and five platforms, the Vexa websocket events,
- * the build's own version constants), never from caller input: no meeting ids, user ids, URLs or
+ * ok/error, the companion routes, status codes and channels, the seven meeting states and five platforms, the Vexa
+ * websocket events, the build's own version constants), never from caller input: no meeting ids, user ids, URLs or
  * error strings.
  */
 
@@ -17,6 +17,8 @@ export type AdapterName = "discord" | "vexa" | "companion";
 /** Adapters whose audio quorum transcribes itself (Vexa transcribes in its own bot). */
 export type TranscribingAdapter = "discord" | "companion";
 export type CompanionRoute = "audio" | "segments" | "outbox" | "speech";
+/** The two companion audio channels: the call's remote speakers, or the local mic. */
+export type CompanionChannel = "call" | "mic";
 /** The two `/events` subscription modes: one meeting's stream, or every meeting's. */
 export type SseScope = "meeting" | "all";
 /** Vexa gateway websocket lifecycle events, counted at the log site that names each one. */
@@ -234,6 +236,10 @@ export class Metrics {
     "quorum_vexa_ws_events_total",
     "Vexa gateway websocket lifecycle events by event.",
   );
+  private readonly companionVadDrops = new CounterFamily(
+    "quorum_companion_vad_dropped_total",
+    "Companion utterances the energy VAD discarded as noise (speech under QUORUM_COMPANION_MIN_SPEECH_MS), by channel: audio never sent to transcription.",
+  );
   private readonly adapters = new Map<AdapterName, () => boolean>();
   private meetingsProvider: (() => readonly Meeting[]) | undefined;
   /** Unix seconds captured once at construction, so a jump between scrapes means a restart. */
@@ -300,6 +306,15 @@ export class Metrics {
   /** A chat line dropped from a companion outbox that had reached QUORUM_COMPANION_OUTBOX_MAX. */
   companionOutboxEvicted(): void {
     this.outboxEvictions.inc({});
+  }
+
+  /**
+   * A companion utterance the energy VAD discarded as noise (its speech never reached
+   * QUORUM_COMPANION_MIN_SPEECH_MS), by channel; the audio never reached transcription, so no
+   * other counter moves.
+   */
+  companionVadDropped(channel: CompanionChannel): void {
+    this.companionVadDrops.inc({ channel });
   }
 
   /**
@@ -388,6 +403,7 @@ export class Metrics {
       ...this.discordVoiceRejoins.render(),
       ...this.discordVoiceFailures.render(),
       ...this.outboxEvictions.render(),
+      ...this.companionVadDrops.render(),
       ...this.mcpRejections.render(),
       ...this.sseClients.render(),
       ...this.sseEventsSent.render(),
