@@ -160,6 +160,21 @@ describe("Metrics", () => {
     expect(text).not.toContain('status="500"');
   });
 
+  it("counts Vexa websocket lifecycle events from the fixed event set", () => {
+    const m = new Metrics();
+    m.vexaWsEvent("reconnect");
+    m.vexaWsEvent("reconnect");
+    m.vexaWsEvent("dropped_frame");
+    m.vexaWsEvent("pong_timeout");
+    m.vexaWsEvent("error");
+    const text = m.render();
+    expect(text).toContain("# TYPE quorum_vexa_ws_events_total counter");
+    expect(text).toContain('quorum_vexa_ws_events_total{event="reconnect"} 2');
+    expect(text).toContain('quorum_vexa_ws_events_total{event="dropped_frame"} 1');
+    expect(text).toContain('quorum_vexa_ws_events_total{event="pong_timeout"} 1');
+    expect(text).toContain('quorum_vexa_ws_events_total{event="error"} 1');
+  });
+
   it("renders a family header even with no series yet", () => {
     const text = new Metrics().render();
     expect(text).toContain("# TYPE quorum_upstream_requests_total counter");
@@ -181,6 +196,8 @@ describe("Metrics", () => {
     expect(text).toContain('quorum_sse_clients{scope="all"} 0');
     expect(text).toContain("# TYPE quorum_sse_events_sent_total counter");
     expect(text).not.toContain("quorum_sse_events_sent_total{");
+    expect(text).toContain("# TYPE quorum_vexa_ws_events_total counter");
+    expect(text).not.toContain("quorum_vexa_ws_events_total{");
   });
 
   it("counts connected SSE clients by scope and the events written to them", () => {

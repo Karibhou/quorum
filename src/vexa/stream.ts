@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import WebSocket from "ws";
 import type { Logger } from "../log.js";
+import type { Metrics } from "../metrics.js";
 
 /**
  * One multiplexed connection to the Vexa gateway `/ws` (ws.v1). Quorum subscribes each live
@@ -19,6 +20,8 @@ export interface VexaStreamOptions {
   log: Logger;
   pingIntervalMs?: number;
   random?: () => number;
+  /** Counts the socket's lifecycle events (`reconnect`, `dropped_frame`, `pong_timeout`, `error`). */
+  metrics?: Metrics;
 }
 
 const DEFAULT_PING_INTERVAL_MS = 30_000;
@@ -55,6 +58,7 @@ export class VexaStream extends EventEmitter {
   private pingTimer: NodeJS.Timeout | undefined;
   private stopped = true;
   private alive = false;
+  private everOpened = false;
 
   constructor(private readonly opts: VexaStreamOptions) {
     super();
@@ -109,6 +113,8 @@ export class VexaStream extends EventEmitter {
 
   stop(): void {
     this.stopped = true;
+    // A deliberate close is not a drop: the next open is a first open, not a reconnect.
+    this.everOpened = false;
     clearTimeout(this.timer);
     this.timer = undefined;
     clearInterval(this.pingTimer);
@@ -139,6 +145,10 @@ export class VexaStream extends EventEmitter {
     this.ws = ws;
     ws.on("open", () => {
       this.alive = true;
+      if (this.everOpened) {
+        this.opts.metrics?.vexaWsEvent("reconnect");
+      }
+      this.everOpened = true;
       this.opts.log.info("vexa ws connected", { subscriptions: this.subs.size });
       if (this.subs.size > 0) {
         this.send({ action: "subscribe", meetings: [...this.subs.values()] });
@@ -154,6 +164,7 @@ export class VexaStream extends EventEmitter {
       try {
         frame = JSON.parse(data.toString());
       } catch {
+        this.opts.metrics?.vexaWsEvent("dropped_frame");
         this.opts.log.warn("vexa ws: dropped a non-JSON frame");
         return;
       }
@@ -165,6 +176,7 @@ export class VexaStream extends EventEmitter {
       }
     });
     ws.on("error", (err) => {
+      this.opts.metrics?.vexaWsEvent("error");
       this.opts.log.warn("vexa ws error", { error: err.message });
     });
     ws.on("close", (code) => {
@@ -184,6 +196,7 @@ export class VexaStream extends EventEmitter {
     clearInterval(this.pingTimer);
     this.pingTimer = setInterval(() => {
       if (!this.alive) {
+        this.opts.metrics?.vexaWsEvent("pong_timeout");
         this.opts.log.warn("vexa ws: no pong, reconnecting");
         ws.terminate();
         return;
