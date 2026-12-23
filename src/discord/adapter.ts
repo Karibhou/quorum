@@ -605,6 +605,7 @@ export class DiscordAdapter implements PlatformAdapter {
       return;
     }
     live.rejoined = true;
+    this.opts.metrics?.discordVoiceRejoin();
     this.opts.log.warn("discord: voice connection stalled; rejoining the channel", {
       guild_id: guildId,
       channel_id: channelId,
@@ -661,6 +662,7 @@ export class DiscordAdapter implements PlatformAdapter {
 
   /** Ends the meeting as failed/audio_connection_lost and tears its connection down. */
   private failAudio(meeting: Meeting, live: Live, why: string): void {
+    this.opts.metrics?.discordVoiceFailure();
     this.clearWatchdog(live);
     stopSpeech(live);
     this.live.delete(meeting.id);

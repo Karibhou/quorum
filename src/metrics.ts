@@ -202,6 +202,14 @@ export class Metrics {
     "quorum_say_delivery_failures_total",
     "Spoken audio quorum did not deliver, by reason: a sentence skipped because its synthesis failed, or a clip the audio player could not play.",
   );
+  private readonly discordVoiceRejoins = new CounterFamily(
+    "quorum_discord_voice_rejoins_total",
+    "Discord voice connections the watchdog rejoined after a stall.",
+  );
+  private readonly discordVoiceFailures = new CounterFamily(
+    "quorum_discord_voice_failures_total",
+    "Discord meetings that ended failed/audio_connection_lost because the voice connection died.",
+  );
   private readonly outboxEvictions = new CounterFamily(
     "quorum_companion_outbox_lines_evicted_total",
     "Chat lines evicted from a companion outbox that had reached QUORUM_COMPANION_OUTBOX_MAX.",
@@ -265,6 +273,19 @@ export class Metrics {
   /** Speech quorum meant to play but did not deliver: a sentence skipped, or playback that failed. */
   sayDeliveryFailed(reason: SayDeliveryReason): void {
     this.sayDeliveryFailures.inc({ reason });
+  }
+
+  /**
+   * The Discord voice watchdog rejoined a channel after a stall. Label-free on purpose: a per-guild
+   * or per-channel label would be unbounded.
+   */
+  discordVoiceRejoin(): void {
+    this.discordVoiceRejoins.inc({});
+  }
+
+  /** A Discord meeting ended failed/audio_connection_lost: the rejoin failed or the voice died again. */
+  discordVoiceFailure(): void {
+    this.discordVoiceFailures.inc({});
   }
 
   /** A chat line dropped from a companion outbox that had reached QUORUM_COMPANION_OUTBOX_MAX. */
@@ -341,6 +362,8 @@ export class Metrics {
       ...this.companionRejections.render(),
       ...this.unauthorizedRequests.render(),
       ...this.sayDeliveryFailures.render(),
+      ...this.discordVoiceRejoins.render(),
+      ...this.discordVoiceFailures.render(),
       ...this.outboxEvictions.render(),
       ...this.mcpRejections.render(),
       ...this.sseClients.render(),
