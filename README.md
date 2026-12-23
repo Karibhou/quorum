@@ -154,6 +154,27 @@ Members can ask for the bot with `/hive join` from a voice channel (the command 
 
 **Meeting language.** The speech path is English-only for now. Every transcription model quorum deploys or is deciding to adopt - faster-whisper `base.en` today, the Parakeet candidates from [#205](https://github.com/hivecommons/quorum/issues/205) - is an English ASR model, and `say` synthesizes through Kokoro's English voice set (default voice `af_heart`). A meeting spoken in another language is therefore not transcribed usefully, and `QUORUM_TRANSCRIBE_LANGUAGE` only has effect when the backing transcription model is multilingual, which none of these are. Multilingual support is deferred, not implied-pending ([docs/roadmap.md](docs/roadmap.md)): it is revisited when a consumer needs it, and folds into #205's model choice if the bench shows a multilingual variant that holds the accuracy bar.
 
+## Join probe
+
+Platforms change their web clients, and the RFC's top risk is that bot joins break when they do — silently, while `/healthz` stays green (see [runbooks/meeting-degraded.md](runbooks/meeting-degraded.md)). The shared Vexa deployment is not frozen either: [hivecommons/vexa](https://github.com/hivecommons/vexa) syncs from upstream daily, so the bot-facing code can change under quorum any morning. `quorum probe` is the early warning: it joins a disposable meeting on each platform through a real Vexa deployment — with the same client, URL parser and `/ws` stream `meeting.join` uses — and asserts, within bounds, that the bot goes live and a transcript segment arrives:
+
+```bash
+node quorum.mjs probe --vexa-url "$VEXA_URL" --vexa-key-file "$KEY_FILE" \
+  --target meet=https://meet.google.com/... --target teams=https://teams.microsoft.com/... \
+  --target zoom=https://zoom.us/j/... [--active-timeout-s 180] [--segment-timeout-s 240]
+```
+
+Each target joins with recording off and the bot name `quorum-join-probe`, waits at most the active bound for the bot to go live (also given to Vexa as the bot's own admission bound, so a lobby-stuck bot leaves on its own), then at most the segment bound for a transcript segment, and afterwards leaves and deletes the meeting's transcript from Vexa. A target fails when its URL does not parse, the join is refused, the bot ends before going live, it never goes live within the bound, or no segment arrives in time; a leftover bot from an earlier probe run is stopped and the join retried once, so one crashed run cannot make every later run red. A failure to leave or erase after a finished target is reported on the target's line but does not change the verdict. Exit code: `0` when every target passes, `1` when any fails, `2` on a usage error. The room needs something audible while the probe runs — a scripted second participant or a continuous audio source — or the join succeeds but no segment ever arrives.
+
+CI runs the probe nightly (and can be dispatched after each Vexa sync) through [.github/workflows/quorum-join-probe.yml](.github/workflows/quorum-join-probe.yml); as with `quorum-scan-vexa`, the failed scheduled run is the alert. The setup — the `JOIN_PROBE_*` secrets, one standing test room per platform, and the post-sync dispatch — is an owner step, recorded in [runbooks/join-probe.md](runbooks/join-probe.md). To try the probe by hand, point it at the bundled fake gateway from [Local development](#local-development), which walks a bot to live and sends transcript lines:
+
+```bash
+node scripts/dev-fake-vexa.mjs &   # http://127.0.0.1:18056, API key "dev-key"
+key=$(mktemp); echo dev-key > "$key"
+node dist/quorum.mjs probe --vexa-url http://127.0.0.1:18056 --vexa-key-file "$key" \
+  --target meet=https://meet.google.com/abc-defg-hij
+```
+
 ## Release bundle
 
 Each release attaches `quorum.mjs` (one ESM file, Node 22 or later, on Linux amd64 and arm64) and `quorum.mjs.sha256`:
