@@ -136,10 +136,17 @@ second of audio than `base.en` on the same runtime, at about 2.5 times the memor
 better on clean speech (7.2% against 5.7%) and it cannot be prompted.
 
 For Betty the server variant is the useful one, as the RFC said: `server.js` is a drop-in for the
-realtime tier that quorum's client already speaks to. Before switching the tier:
+realtime tier that quorum's client already speaks to.
 
-1. Run `bench-http.js` and `score.js` against the deployed faster-whisper `base.en` with the
-   production prompt, on the RFC Q4 consented fixture.
+**Adoption is not decided.** The maintainer's ruling on
+[quorum#205](https://github.com/hivecommons/quorum/issues/205) is benchmark first: this spike
+alone is not enough to adopt Parakeet, because it did not measure the production service, and the
+realtime tier must not switch before the results against the deployed tier are posted on that
+issue. The path, in order:
+
+1. Run `bench-http.js` against the deployed faster-whisper `base.en` with the production prompt
+   ([below](#bench-against-the-deployed-tier-adoption-step-1)), on the synthetic fixture, and post
+   the output on #205. This does not wait for the RFC Q4 consented fixture.
 2. If Parakeet still wins, put it in the shared transcription service (hivecommons/vexa) as a
    model choice for the realtime tier, rather than deploying this Node server.
 3. Add hotword biasing (`bpe.vocab`) if the misses on project names matter in real meetings.
@@ -167,12 +174,13 @@ node bench-http.js --url https://stt-gw.hivecommons.dev --condition all
 consuming hives hold in their keystore) supplies the `X-API-Key` the endpoint checks.
 `--condition all` prints one row per condition plus an `all` row — WER, hotword recall, "Betty"
 on addressed lines, and the round trip — the same columns the scorecard above reports, so the
-rows paste next to the Parakeet and `base.en` tables. WER and the recall columns are comparable
-across machines; the round-trip columns are not (the scorecard's machine is described above).
+rows paste next to the Parakeet and `base.en` tables. Post the output on
+[quorum#205](https://github.com/hivecommons/quorum/issues/205), where the decision is made.
+WER and the recall columns are comparable across machines; the round-trip columns are not (the
+scorecard's machine is described above).
 If the deployed tier still loses on the accuracy columns, the next steps are the verdict's 2 and
 3: Parakeet as a model choice in the shared transcription service (hivecommons/vexa), then
-hotword biasing. The decision is tracked in
-[quorum#205](https://github.com/hivecommons/quorum/issues/205).
+hotword biasing. If it does not, the realtime tier stays on `base.en`.
 
 ## On-device transcription route (RFC Q3)
 
