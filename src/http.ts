@@ -12,7 +12,7 @@ import { contractCapabilities } from "./capabilities.js";
 import type { Config } from "./config.js";
 import { QuorumError } from "./errors.js";
 import type { Logger } from "./log.js";
-import type { CompanionRoute, Metrics } from "./metrics.js";
+import type { CompanionRoute, Metrics, SseScope } from "./metrics.js";
 import type { QuorumEvent, StateEvent } from "./meeting.js";
 import { createMcpServer } from "./mcp.js";
 import type { Quorum } from "./service.js";
@@ -180,9 +180,15 @@ export function createHttpServer(opts: HttpOptions): Server {
       "X-Accel-Buffering": "no",
     });
     res.write(`retry: ${SSE_RETRY_MS}\n\n`);
+    // The stream is established: from here to close it holds a place in quorum_sse_clients and
+    // logs, so a consumer that attaches, flaps or vanishes leaves a trace beside the tool calls.
+    const scope: SseScope = meeting ? "meeting" : "all";
+    metrics?.sseClientConnected(scope);
+    log.info("sse client connected", { scope });
     const write = (e: QuorumEvent): void => {
       const id = "seq" in e ? `id: ${e.seq}\n` : "";
       res.write(`${id}data: ${JSON.stringify(e)}\n\n`);
+      metrics?.sseEventSent();
     };
     const current = (m: {
       id: string;
@@ -222,6 +228,14 @@ export function createHttpServer(opts: HttpOptions): Server {
       clearInterval(heartbeat);
       unsubscribe();
       offRemoved();
+      metrics?.sseClientDisconnected(scope);
+      // A stream quorum ended itself (the meeting was removed) is the normal end; any other
+      // close is the consumer going away, which nothing else records.
+      // A shutdown (the server has stopped listening) destroys the socket too, so it is quorum's
+      // own close and not logged either.
+      if (!res.writableEnded && server.listening) {
+        log.info("sse client disconnected", { scope });
+      }
     });
   }
 
@@ -466,7 +480,7 @@ export function createHttpServer(opts: HttpOptions): Server {
     }
   }
 
-  return createServer((req, res) => {
+  const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://quorum.local");
     if (url.pathname === "/healthz") {
       sendJson(res, HTTP_OK, {
@@ -547,4 +561,5 @@ export function createHttpServer(opts: HttpOptions): Server {
     }
     sendJson(res, HTTP_NOT_FOUND, { error: "not found" });
   });
+  return server;
 }
