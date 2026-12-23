@@ -362,6 +362,7 @@ export class Quorum {
       platform,
       displayName,
       bufferSize: this.opts.config.transcriptBuffer,
+      log: this.opts.log,
       onEvict: transcriptEvictLogger(
         this.opts.log,
         () => meeting.id,

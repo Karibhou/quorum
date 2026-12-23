@@ -847,6 +847,7 @@ export class DiscordAdapter implements PlatformAdapter {
     const meeting: Meeting = new Meeting({
       platform: "discord",
       bufferSize: this.opts.config.transcriptBuffer,
+      log: this.opts.log,
       // The service reuses this exact meeting once the request is approved, so its overflow must
       // log like any other meeting's (#259): the shared logger keeps the line identical.
       onEvict: transcriptEvictLogger(
