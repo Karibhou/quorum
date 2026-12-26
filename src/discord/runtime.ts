@@ -1,5 +1,7 @@
 import type { DiscordRuntime, OpusDecoderLike, OpusEncoderLike } from "./types.js";
 import { DISCORD_CHANNELS, DISCORD_SAMPLE_RATE } from "../audio.js";
+import { activeEgress } from "../egress/index.js";
+import { EgressAssociationLostError } from "../egress/udp.js";
 
 /** The scratch buffers opusscript allocates per instance, as its constructor leaves them. */
 export interface OpusScratch {
@@ -73,6 +75,7 @@ export async function loadDiscordRuntime(): Promise<DiscordRuntime> {
   const OpusScript = opus.default;
   const { Client, GatewayIntentBits } = discord;
   const opusOptions = { wasm: false };
+  const egress = activeEgress();
   return {
     createClient: ({ messageContent }) =>
       new Client({
@@ -82,12 +85,20 @@ export async function loadDiscordRuntime(): Promise<DiscordRuntime> {
           GatewayIntentBits.GuildMessages,
           ...(messageContent ? [GatewayIntentBits.MessageContent] : []),
         ],
+        ...(egress ? { rest: { agent: egress.dispatcher } } : {}),
       }) as unknown as ReturnType<DiscordRuntime["createClient"]>,
     voice: {
-      joinVoiceChannel: (opts) =>
-        voice.joinVoiceChannel(
+      joinVoiceChannel: (opts) => {
+        const connection = voice.joinVoiceChannel(
           opts as Parameters<typeof voice.joinVoiceChannel>[0],
-        ) as unknown as ReturnType<DiscordRuntime["voice"]["joinVoiceChannel"]>,
+        );
+        // Discord sends audio to the relay address chosen when the connection was set up, so a
+        // lost relay needs the whole handshake again. @discordjs/voice would keep the dead socket.
+        connection.on("error", (err) => {
+          if (err instanceof EgressAssociationLostError) connection.configureNetworking();
+        });
+        return connection as unknown as ReturnType<DiscordRuntime["voice"]["joinVoiceChannel"]>;
+      },
       entersState: (target, status, timeoutMs) =>
         voice.entersState(
           target as unknown as Parameters<typeof voice.entersState>[0],

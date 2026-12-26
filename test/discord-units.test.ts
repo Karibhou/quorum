@@ -1,6 +1,8 @@
+import type { VoiceConnection } from "@discordjs/voice";
+import type { Client } from "discord.js";
 import OpusScript from "opusscript";
 import { Readable } from "node:stream";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   OPUS_FRAME_BYTES,
   OPUS_FRAME_SAMPLES,
@@ -15,6 +17,8 @@ import {
   upsampleToStereo48k,
 } from "../src/audio.js";
 import { isDisallowedIntents } from "../src/discord/shared.js";
+import { activeEgress, installEgress } from "../src/egress/index.js";
+import { EgressAssociationLostError } from "../src/egress/udp.js";
 import {
   confineOpusBuffers,
   loadDiscordRuntime,
@@ -584,5 +588,34 @@ describe("loadDiscordRuntime", () => {
       selfMute: true,
     });
     conn.destroy();
+  });
+
+  it("sets the voice connection up again when the egress proxy drops its UDP relay", async () => {
+    const rt = await loadDiscordRuntime();
+    const conn = rt.voice.joinVoiceChannel({
+      guildId: "111111",
+      channelId: "333333",
+      adapterCreator: () => ({ sendPayload: () => true, destroy: () => undefined }),
+      selfDeaf: false,
+      selfMute: true,
+    }) as unknown as VoiceConnection;
+    const again = vi.spyOn(conn, "configureNetworking").mockImplementation(() => undefined);
+    conn.emit("error", new Error("refused"));
+    expect(again).not.toHaveBeenCalled();
+    conn.emit("error", new EgressAssociationLostError());
+    expect(again).toHaveBeenCalledOnce();
+    conn.destroy();
+  });
+
+  it("gives Discord REST the egress proxy's dispatcher", async () => {
+    const uninstall = installEgress({ protocol: "http", host: "proxy.test", port: 1 }, "");
+    try {
+      const rt = await loadDiscordRuntime();
+      const client = rt.createClient({ messageContent: false }) as unknown as Client;
+      expect(client.rest.agent).toBe(activeEgress()?.dispatcher);
+      await client.destroy();
+    } finally {
+      uninstall();
+    }
   });
 });
