@@ -1,7 +1,46 @@
+import type { VoiceConnection } from "@discordjs/voice";
 import type { DiscordRuntime, OpusDecoderLike, OpusEncoderLike } from "./types.js";
 import { DISCORD_CHANNELS, DISCORD_SAMPLE_RATE } from "../audio.js";
 import { activeEgress } from "../egress/index.js";
 import { EgressAssociationLostError } from "../egress/udp.js";
+
+/**
+ * Waits before each new setup when relays are lost in a row. The first is immediate, since one
+ * dropped association is ordinary; one loss more than there are waits ends the connection.
+ */
+const RELAY_RETRY_DELAYS_MS = [0, 1_000, 2_000, 4_000, 8_000];
+/** A relay that lasted this long worked: losing it starts a new row. */
+const RELAY_STABLE_MS = 60_000;
+
+/**
+ * Sets a voice connection up again when the egress proxy drops its UDP relay: Discord sends audio
+ * to the relay address chosen in the handshake, and @discordjs/voice would keep the dead socket.
+ * It also stays Ready, so the watchdog cannot see the loss. Hence the connection is destroyed when
+ * the relay keeps getting lost, which ends the meeting instead of leaving it live and silent.
+ */
+export function recoverLostRelay(connection: VoiceConnection): void {
+  let losses = 0;
+  let setUpAt = Date.now();
+  const networking = (): unknown => Reflect.get(connection.state, "networking");
+  connection.on("error", (err) => {
+    if (!(err instanceof EgressAssociationLostError)) return;
+    if (Date.now() - setUpAt >= RELAY_STABLE_MS) losses = 0;
+    const delay = RELAY_RETRY_DELAYS_MS[losses];
+    losses += 1;
+    if (delay === undefined) {
+      connection.emit("error", new Error(`the egress proxy dropped ${losses} UDP relays in a row`));
+      connection.destroy();
+      return;
+    }
+    const lost = networking();
+    setTimeout(() => {
+      // Left, or set up again by Discord during the wait.
+      if (connection.state.status === "destroyed" || networking() !== lost) return;
+      setUpAt = Date.now();
+      connection.configureNetworking();
+    }, delay).unref();
+  });
+}
 
 /** The scratch buffers opusscript allocates per instance, as its constructor leaves them. */
 export interface OpusScratch {
@@ -92,11 +131,7 @@ export async function loadDiscordRuntime(): Promise<DiscordRuntime> {
         const connection = voice.joinVoiceChannel(
           opts as Parameters<typeof voice.joinVoiceChannel>[0],
         );
-        // Discord sends audio to the relay address chosen when the connection was set up, so a
-        // lost relay needs the whole handshake again. @discordjs/voice would keep the dead socket.
-        connection.on("error", (err) => {
-          if (err instanceof EgressAssociationLostError) connection.configureNetworking();
-        });
+        recoverLostRelay(connection);
         return connection as unknown as ReturnType<DiscordRuntime["voice"]["joinVoiceChannel"]>;
       },
       entersState: (target, status, timeoutMs) =>

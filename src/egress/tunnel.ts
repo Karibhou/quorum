@@ -14,7 +14,7 @@ export interface Endpoint {
 }
 
 /** Longest a proxy may take to accept a tunnel; the same bound undici puts on a connect. */
-export const TUNNEL_TIMEOUT_MS = 10_000;
+const TUNNEL_TIMEOUT_MS = 10_000;
 const KEEP_ALIVE_MS = 60_000;
 
 const SOCKS_VERSION = 5;

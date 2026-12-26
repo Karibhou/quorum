@@ -46,10 +46,15 @@ function parseEntry(raw: string): Bypass {
   const m = isIP(raw) ? null : /^(.+):(\d+)$/.exec(raw);
   const port = m ? Number(m[2]) : undefined;
   const name = normalise(m?.[1] ?? raw).replace(/^\*\./, ".");
+  const onPort = (p: number): boolean => port === undefined || port === p;
+  if (isIP(name)) {
+    // Compared as an address, not as text: one IPv6 address has many spellings.
+    const address = new BlockList();
+    address.addAddress(name, family(name));
+    return (host, p) => onPort(p) && isIP(host) !== 0 && address.check(host, family(host));
+  }
   const suffix = name.startsWith(".") ? name : `.${name}`;
-  return (host, p) =>
-    (port === undefined || port === p) &&
-    (host === name || (isIP(host) === 0 && host.endsWith(suffix)));
+  return (host, p) => onPort(p) && isIP(host) === 0 && (host === name || host.endsWith(suffix));
 }
 
 /**
