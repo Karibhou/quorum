@@ -16,6 +16,25 @@ import { until } from "./helpers/harness.js";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const VOICE = "node_modules/@discordjs/voice/dist/index.mjs";
 
+/**
+ * esbuild keys metafile inputs and their imports relative to the build's working directory, and
+ * resolves symlinks while bundling. Under Stryker the sandbox symlinks node_modules at the real
+ * checkout, so from there those paths come out "../../node_modules/...". Drop the leading parent
+ * hops to read them as from the repo root, where node_modules is real.
+ */
+const fromRoot = (path: string) => path.replace(/^(?:\.\.\/)+/, "");
+
+/** The metafile with every input and import path keyed as from the repo root. */
+const asFromRoot = (metafile: Metafile): Metafile => ({
+  ...metafile,
+  inputs: Object.fromEntries(
+    Object.entries(metafile.inputs).map(([path, input]) => [
+      fromRoot(path),
+      { ...input, imports: input.imports.map((i) => ({ ...i, path: fromRoot(i.path) })) },
+    ]),
+  ),
+});
+
 /** The few parts of the bundled libraries the test drives. */
 interface Bundled {
   installEgress: typeof installEgress;
@@ -77,7 +96,7 @@ beforeAll(async () => {
       js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);',
     },
   });
-  metafile = result.metafile;
+  metafile = asFromRoot(result.metafile);
   lib = (await import(/* @vite-ignore */ pathToFileURL(outfile).href)) as Bundled;
 }, 60_000);
 
