@@ -18,7 +18,7 @@ const RELAY_STABLE_MS = 60_000;
  * It also stays Ready, so the watchdog cannot see the loss. Hence the connection is destroyed when
  * the relay keeps getting lost, which ends the meeting instead of leaving it live and silent.
  */
-export function recoverLostRelay(connection: VoiceConnection): void {
+function recoverLostRelay(connection: VoiceConnection): void {
   let losses = 0;
   let setUpAt = Date.now();
   const networking = (): unknown => Reflect.get(connection.state, "networking");

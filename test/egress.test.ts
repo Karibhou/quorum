@@ -297,11 +297,15 @@ describe("voice UDP", () => {
     expect(proxy.relayed).toEqual([`${VOICE}:${VOICE_PORT}`, `${VOICE}:${VOICE_PORT}`]);
 
     const control = proxy.associations[0]?.control;
+    let closes = 0;
+    (socket as Socks5UdpSocket).on("close", () => closes++);
     socket.close();
     await once(socket, "close");
     await until(() => control?.destroyed === true);
     socket.send(Buffer.from("late"), VOICE_PORT, VOICE); // dropped, not thrown
-    socket.close(); // idempotent
+    socket.close(); // idempotent, and "close" is not emitted again
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(closes).toBe(1);
     expect(proxy.relayed.length).toBe(2);
   });
 

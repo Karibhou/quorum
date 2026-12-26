@@ -34,6 +34,7 @@ export class Socks5UdpSocket extends EventEmitter {
   private udp: Socket | undefined;
   private relay: Endpoint | undefined;
   private closed = false;
+  private closeEmitted = false;
 
   constructor(proxy: EgressProxy) {
     super();
@@ -116,6 +117,10 @@ export class Socks5UdpSocket extends EventEmitter {
     if (!this.closed) {
       this.release();
     }
-    process.nextTick(() => this.emit("close"));
+    // Once per socket, as dgram does, and also when close() follows a failure.
+    if (!this.closeEmitted) {
+      this.closeEmitted = true;
+      process.nextTick(() => this.emit("close"));
+    }
   }
 }
