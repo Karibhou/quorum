@@ -21,6 +21,8 @@ const RELAY_STABLE_MS = 60_000;
 function recoverLostRelay(connection: VoiceConnection): void {
   let losses = 0;
   let setUpAt = Date.now();
+  // Not in every state's type, hence Reflect. Compared by identity: a new object means a new setup.
+  // If @discordjs/voice renames the field, that comparison silently stops telling them apart.
   const networking = (): unknown => Reflect.get(connection.state, "networking");
   connection.on("error", (err) => {
     if (!(err instanceof EgressAssociationLostError)) return;
