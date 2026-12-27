@@ -352,6 +352,9 @@ describe("voice UDP", () => {
     await until(() => proxy.relayed.length === 1);
     proxy.associations[0]?.control.destroy();
     expect((await once(lost, "error"))[0]).toBeInstanceOf(EgressAssociationLostError);
+    const closed = once(lost, "close");
+    lost.close();
+    await closed;
 
     proxy.scripted = Buffer.from([5, 0, 5, 7, 0]);
     const refused = new Socks5UdpSocket(proxy.address);
